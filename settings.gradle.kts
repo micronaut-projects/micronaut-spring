@@ -31,6 +31,16 @@ include(
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
+dependencyResolutionManagement {
+    repositories {
+        maven {
+            name = providers.gradleProperty("mavenCentralMirrorName").get()
+            url = uri(providers.gradleProperty("mavenCentralMirrorUrl").get())
+        }
+        mavenCentral()
+    }
+}
+
 micronautBuild {
     useStandardizedProjectNames = true
     importMicronautCatalog()
@@ -41,12 +51,3 @@ micronautBuild {
     importMicronautCatalog("micronaut-sql")
 }
 
-dependencyResolutionManagement {
-    repositories {
-        maven {
-            name = providers.gradleProperty("mavenCentralMirrorName").get()
-            url = uri(providers.gradleProperty("mavenCentralMirrorUrl").get())
-        }
-        mavenCentral()
-    }
-}
