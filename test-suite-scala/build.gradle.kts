@@ -5,15 +5,29 @@ plugins {
 
 val scalaLibraryVersion = libs.versions.scala.get()
 
+// The shared configuration of the guide: a Spring library, so the Micronaut processors do not run for it
+val library by sourceSets.creating
+
 dependencies {
     // The compiler plugin does the work of the annotation processor. It is published once per full Scala version.
     scalaCompilerPlugins(libs.micronaut.inject.scala)
-    testCompileOnly(projects.micronautSpringAnnotation)
 
+    "libraryImplementation"(platform(libs.boms.spring))
+    "libraryImplementation"(libs.managed.spring.context)
+    "libraryImplementation"(libs.scala3.library)
+
+    testCompileOnly(projects.micronautSpringAnnotation)
+    testCompileOnly(projects.micronautSpringWebAnnotation)
+
+    testImplementation(library.output)
     testImplementation(libs.scala3.library)
     testImplementation(projects.micronautSpringBoot)
     testImplementation(projects.micronautSpringContext)
-    testImplementation(mnTest.junit.jupiter.api)
+    testImplementation(projects.micronautSpringWeb)
+    testImplementation(mn.micronaut.http.client)
+    testImplementation(mn.micronaut.http.server.netty)
+    testImplementation(mn.micronaut.jackson.databind)
+    testImplementation(mnTest.micronaut.test.junit5)
     testRuntimeOnly(libs.micronaut.runtime.scala)
     testRuntimeOnly(mnTest.junit.jupiter.engine)
     testRuntimeOnly(mnTest.junit.platform.launcher)

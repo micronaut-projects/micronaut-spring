@@ -2,12 +2,7 @@ Since annotations values are mapped at compilation time, this also impacts the a
 
 You can essentially use Spring annotations to a defined a compilation-time HTTP client:
 
-snippet::io.micronaut.spring.docs.client.GreetingClient[tags="class", title="Spring @Client Implementation", languages="java"]
-
-[.multi-language-text.lang-scala]
---
-NOTE: Micronaut Scala 1.0.0-M3 cannot compile Spring annotations such as `@GetMapping`, so this example has no Scala version yet.
---
+snippet::io.micronaut.spring.docs.client.GreetingClient[tags="class", title="Spring @Client Implementation", languages="java,scala"]
 
 This also means you can define a common interface between client and server of a Spring application and compute the client at compilation name.
 
