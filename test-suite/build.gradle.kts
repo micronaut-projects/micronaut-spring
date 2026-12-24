@@ -4,11 +4,14 @@ plugins {
 
 }
 
-dependencies {
-    // The shared configuration of the guide: a Spring library, so the Micronaut processors do not run for it
-    implementation(libs.managed.spring.context)
-    implementation(platform(libs.boms.spring))
+// The shared configuration of the guide: a Spring library, so the Micronaut processors do not run for it
+val library by sourceSets.creating
 
+dependencies {
+    "libraryImplementation"(platform(libs.boms.spring))
+    "libraryImplementation"(libs.managed.spring.context)
+
+    testImplementation(library.output)
     testAnnotationProcessor(projects.micronautSpringAnnotation)
     testAnnotationProcessor(projects.micronautSpringWebAnnotation)
     testAnnotationProcessor(mn.micronaut.inject.java)

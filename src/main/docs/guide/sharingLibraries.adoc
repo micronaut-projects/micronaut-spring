@@ -6,7 +6,7 @@ If you have this use case you can resolve it by using Spring annotations to defi
 
 For example:
 
-snippet::io.micronaut.spring.docs.sharing.MyConfiguration[tags="class", title="Example Spring Configuration", source="main", languages="java"]
+snippet::io.micronaut.spring.docs.sharing.MyConfiguration[tags="class", title="Example Spring Configuration", source="library", languages="java"]
 
 [.multi-language-text.lang-scala]
 --
