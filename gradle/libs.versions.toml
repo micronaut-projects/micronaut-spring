@@ -7,6 +7,8 @@ micronaut-sql = "7.2.1"
 micronaut-cache = "6.2.0"
 micronaut-validation = "5.2.1"
 micronaut-servlet = "6.2.4"
+micronaut-scala = "1.0.0-M4"
+scala = "3.9.0"
 micronaut-shared-settings = "8.1.5"
 
 [libraries]
@@ -43,3 +45,7 @@ spring-test = { module = 'org.springframework:spring-test', version.ref = 'manag
 spock-spring = { module = 'org.spockframework:spock-spring' }
 
 micronaut-shared-settings = { module = "io.micronaut.build.shared.settings:io.micronaut.build.shared.settings.gradle.plugin", version.ref = "micronaut-shared-settings" }
+
+micronaut-inject-scala = { module = "io.micronaut.scala:micronaut-inject-scala_3.9.0", version.ref = "micronaut-scala" }
+micronaut-runtime-scala = { module = "io.micronaut.scala:micronaut-runtime-scala", version.ref = "micronaut-scala" }
+scala3-library = { module = "org.scala-lang:scala3-library_3", version.ref = "scala" }
