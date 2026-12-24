@@ -1,5 +1,9 @@
 pluginManagement {
     repositories {
+        maven {
+            name = providers.gradleProperty("mavenCentralMirrorName").get()
+            url = uri(providers.gradleProperty("mavenCentralMirrorUrl").get())
+        }
         gradlePluginPortal()
         mavenCentral()
     }
@@ -7,7 +11,7 @@ pluginManagement {
 }
 
 plugins {
-    id("io.micronaut.build.shared.settings") version "8.2.3"
+    id("io.micronaut.build.shared.settings") version "8.3.0"
 }
 
 rootProject.name = "spring-parent"
@@ -36,3 +40,4 @@ micronautBuild {
     importMicronautCatalog("micronaut-servlet")
     importMicronautCatalog("micronaut-sql")
 }
+
