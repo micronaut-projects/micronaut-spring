@@ -6,22 +6,16 @@ If you have this use case you can resolve it by using Spring annotations to defi
 
 For example:
 
-.Example Spring Configuration
-[source, java]
-----
-include::spring-context/src/test/java/io/micronaut/spring/annotation/context/MyConfiguration.java[tags=class, indent=0]
-----
+snippet::io.micronaut.spring.docs.sharing.MyConfiguration[tags="class", title="Example Spring Configuration", source="main", languages="java"]
+
+[.multi-language-text.lang-scala]
+--
+NOTE: Micronaut Scala 1.0.0-M3 cannot compile Spring annotations such as `@Configuration`, so the examples in this section have no Scala version yet.
+--
 
 The above configuration, which exposes a bean of type `MyBean`, can be imported and used by any Spring application using the link:{springapi}org/springframework/context/annotation/Import.html[@import] annotation declared as follows:
 
-.Using `@Import`
-[source, java]
-----
-import org.springframework.context.annotation.Import;
-
-@Import(MyConfiguration.class)
-class Application {}
-----
+snippet::io.micronaut.spring.docs.sharing.Application[tags="class", title="Using @Import", languages="java"]
 
 You can additionally use the same configuration in a Micronaut application by use the same declaration as above assuming you have correctly configured Micronaut for Spring. See the example project that is part of the guide https://guides.micronaut.io/latest/micronaut-spring-boot.html[Run a Spring Boot Application as a Micronaut Application] for how to configure Micronaut for Spring.
 
