@@ -7,7 +7,7 @@ pluginManagement {
 }
 
 plugins {
-    id("io.micronaut.build.shared.settings") version "8.2.3"
+    id("io.micronaut.build.shared.settings") version "8.4.0"
 }
 
 rootProject.name = "spring-parent"
@@ -23,6 +23,7 @@ include(
     "spring-web",
     "spring-context",
     "test-suite",
+    "test-suite-typescript",
 )
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
@@ -35,4 +36,6 @@ micronautBuild {
     importMicronautCatalog("micronaut-validation")
     importMicronautCatalog("micronaut-servlet")
     importMicronautCatalog("micronaut-sql")
+    // until Micronaut Core 5.4.0 is released
+    requiresDevelopmentVersion("micronaut-core", "claude/typescript-spike-tsc-api")
 }
