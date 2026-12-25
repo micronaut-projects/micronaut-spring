@@ -132,7 +132,7 @@ The following Spring MVC annotations are supported:
 
 |link:{springapi}org/springframework/web/bind/annotation/ExceptionHandler.html[@ExceptionHandler]
 |link:{micronautapi}http/annotation/Error.html[@Error]
-|Example: `@ExceptionHandler`
+|Example: `@ExceptionHandler(IllegalStateException.class)`. Several exceptions are supported, and without a value the method handles the exception that is its parameter. The status is 200, unless the method has `@ResponseStatus` or returns a `ResponseEntity`.
 
 |link:{springapi}org/springframework/web/bind/annotation/CookieValue.html[@CookieValue]
 |link:{micronautapi}http/annotation/CookieValue.html[@CookieValue]
