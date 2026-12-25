@@ -37,6 +37,7 @@ import java.util.Set;
 public final class ExceptionHandlerStatusVisitor implements TypeElementVisitor<Object, Object> {
 
     private static final String EXCEPTION_HANDLER = "org.springframework.web.bind.annotation.ExceptionHandler";
+    private static final String ROUTE_BUILDER = "io.micronaut.spring.web.ExceptionHandlerRouteBuilder";
 
     @Override
     public VisitorKind getVisitorKind() {
@@ -60,9 +61,11 @@ public final class ExceptionHandlerStatusVisitor implements TypeElementVisitor<O
 
     @Override
     public void visitMethod(MethodElement element, VisitorContext context) {
-        if (element.stringValues(EXCEPTION_HANDLER).length == 0
-            && element.stringValues(EXCEPTION_HANDLER, "exception").length == 0
-            && Arrays.stream(element.getParameters()).noneMatch(parameter -> parameter.getType().isAssignable(Throwable.class))) {
+        int exceptions = Math.max(element.stringValues(EXCEPTION_HANDLER).length, element.stringValues(EXCEPTION_HANDLER, "exception").length);
+        if (exceptions > 1 && context.getClassElement(ROUTE_BUILDER).isEmpty()) {
+            context.warn("@ExceptionHandler handles only the first of its exceptions if the application runs without micronaut-spring-web", element);
+        }
+        if (exceptions == 0 && Arrays.stream(element.getParameters()).noneMatch(parameter -> parameter.getType().isAssignable(Throwable.class))) {
             context.fail("@ExceptionHandler needs an exception, as its value or as a parameter of the method", element);
         } else if (!element.hasAnnotation(Status.class)) {
             element.annotate(Status.class, builder -> builder.value(HttpStatus.OK));
