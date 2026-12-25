@@ -17,7 +17,7 @@ snippet::io.micronaut.spring.docs.mvc.GreetingController[tags="class", title="A 
 NOTE: For TypeScript, put `micronaut-spring-annotation` and `micronaut-spring-web-annotation` on the classpath of the TypeScript compile tool instead of the annotation processor path, see https://docs.micronaut.io/latest/guide/#tsBuilding[Building an Application].
 
 [.lang-typescript]
-The <<springAnnotations, supported Spring annotations>> work in TypeScript as they do in Java. A bean that keeps state also needs `@OneObject` from `java:io.micronaut.context.typescript`. Without it each event loop has an instance of its own, and two calls may see different state.
+The <<springAnnotations, supported Spring annotations>> work in TypeScript as they do in Java. A bean whose callers have to share its state also needs `@OneObject` from `java:io.micronaut.context.typescript`. Without it each event loop has an instance of its own, and two calls may see different state.
 
 The binding semantics as described in the https://docs.micronaut.io/latest/guide/index.html#binding[Micronaut documentation] and are generally equivalent to how Spring MVC behaves.
 
