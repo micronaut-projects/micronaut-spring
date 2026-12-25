@@ -19,6 +19,8 @@ dependencies {
     testAnnotationProcessor(projects.micronautSpringWebAnnotation)
 
     testImplementation(mn.micronaut.inject.java)
+    testImplementation(mn.micronaut.inject.java.test)
+    testImplementation(projects.micronautSpringWebAnnotation)
     testImplementation(mnValidation.micronaut.validation)
     testImplementation(mn.micronaut.jackson.databind)
     testImplementation(mn.micronaut.http.client)
