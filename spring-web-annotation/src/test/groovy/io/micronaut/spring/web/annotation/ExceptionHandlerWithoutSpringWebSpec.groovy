@@ -49,9 +49,11 @@ public class TestController {
 """
         def compiler = ToolProvider.systemJavaCompiler
         def diagnostics = new DiagnosticCollector<JavaFileObject>()
-        def files = compiler.getStandardFileManager(diagnostics, null, null)
         def options = ['-proc:full', '-d', directory.toString(), '-classpath', System.getProperty('java.class.path')]
-        assert compiler.getTask(null, files, diagnostics, options, null, files.getJavaFileObjects(source)).call(): diagnostics.diagnostics
+        boolean compiled = compiler.getStandardFileManager(diagnostics, null, null).withCloseable { files ->
+            compiler.getTask(null, files, diagnostics, options, null, files.getJavaFileObjects(source)).call()
+        }
+        assert compiled: diagnostics.diagnostics
         diagnostics.diagnostics.findAll { it.kind in [Diagnostic.Kind.WARNING, Diagnostic.Kind.MANDATORY_WARNING] }*.getMessage(Locale.ENGLISH)
     }
 }
