@@ -15,6 +15,7 @@
  */
 package io.micronaut.spring.context.factory;
 
+import io.micronaut.context.Qualifier;
 import io.micronaut.context.BeanContext;
 import io.micronaut.context.BeanRegistration;
 import io.micronaut.context.RuntimeBeanDefinition;
@@ -292,27 +293,11 @@ public class MicronautBeanFactory extends DefaultListableBeanFactory implements 
             if (super.containsSingleton(beanName)) {
                 return getSpringSingleton(name, beanName, typeReference);
             }
-            if (containsBean(beanName)) {
-                bean = getBean(beanName);
-                definition = findBeanDefinition(beanName);
-            } else {
-                // like the lookup by class, also find the beans Micronaut qualifies with the name
-                definition = findQualifiedBeanDefinition(beanName, requiredType);
-                if (definition == null || beanExcludes.contains(definition.getBeanType())) {
-                    // a local bean of another type hides a bean of the parent with the same name
-                    for (BeanDefinition<?> other : beanContext.getBeanDefinitions(Qualifiers.byName(beanName))) {
-                        if (declaresName(other, beanName) && !beanExcludes.contains(other.getBeanType())) {
-                            throw new BeanNotOfRequiredTypeException(name, typeReference.getType(), other.getBeanType());
-                        }
-                    }
-                    final org.springframework.beans.factory.BeanFactory parentBeanFactory = getParentBeanFactory();
-                    if (parentBeanFactory != null) {
-                        return parentBeanFactory.getBean(originalBeanName(name), typeReference);
-                    }
-                    throw new NoSuchBeanDefinitionException(name);
-                }
-                bean = beanContext.getBean(definition);
+            definition = findBeanDefinition(beanName, requiredType);
+            if (definition == null) {
+                return getParentBean(name, beanName, typeReference);
             }
+            bean = beanContext.getBean(definition);
         } catch (BeansException e) {
             throw e;
         } catch (NoSuchBeanException e) {
@@ -369,11 +354,37 @@ public class MicronautBeanFactory extends DefaultListableBeanFactory implements 
     }
 
     /**
-     * Finds the definition {@link #getBean(String)} creates the bean from.
+     * Gets a bean this factory does not have from the parent, unless a local bean of another type has the name,
+     * which hides the one of the parent.
      */
-    private @Nullable BeanDefinition<?> findBeanDefinition(String beanName) {
-        final BeanDefinition<?> definition = beanDefinitionMap.get(beanName);
-        return definition != null ? definition : beanDefinitionsByName.get(beanName);
+    private <T> T getParentBean(String name, String beanName, ParameterizedTypeReference<T> typeReference) {
+        for (BeanDefinition<?> other : beanContext.getBeanDefinitions(Qualifiers.byName(beanName))) {
+            if (declaresName(other, beanName) && !beanExcludes.contains(other.getBeanType())) {
+                throw new BeanNotOfRequiredTypeException(name, typeReference.getType(), other.getBeanType());
+            }
+        }
+        final org.springframework.beans.factory.BeanFactory parentBeanFactory = getParentBeanFactory();
+        if (parentBeanFactory == null) {
+            throw new NoSuchBeanDefinitionException(name);
+        }
+        return parentBeanFactory.getBean(originalBeanName(name), typeReference);
+    }
+
+    /**
+     * Finds the definition of a bean by its bean name or, like the lookup by class, by the name Micronaut qualifies it with.
+     */
+    private @Nullable BeanDefinition<?> findBeanDefinition(String beanName, ResolvableType requiredType) {
+        BeanDefinition<?> definition = beanDefinitionMap.get(beanName);
+        if (definition == null) {
+            definition = beanDefinitionsByName.get(beanName);
+        }
+        if (definition == null) {
+            definition = findQualifiedBeanDefinition(beanName, requiredType);
+            if (definition != null && beanExcludes.contains(definition.getBeanType())) {
+                return null;
+            }
+        }
+        return definition;
     }
 
     /**
@@ -383,9 +394,12 @@ public class MicronautBeanFactory extends DefaultListableBeanFactory implements 
         final Optional<String> name = definition instanceof NameResolver nameResolver
             ? nameResolver.resolveName()
             : definition.getValue(AnnotationUtil.NAMED, String.class);
-        return name.filter(beanName::equals).isPresent()
-            // the name of a bean registered at runtime is only in its qualifier
-            || beanName.equals(Qualifiers.findName(definition.getDeclaredQualifier()));
+        if (name.filter(beanName::equals).isPresent()) {
+            return true;
+        }
+        // the name of a bean registered at runtime is only in its qualifier
+        final Qualifier<?> qualifier = definition.getDeclaredQualifier();
+        return qualifier != null && beanName.equals(Qualifiers.findName(qualifier));
     }
 
     /**
