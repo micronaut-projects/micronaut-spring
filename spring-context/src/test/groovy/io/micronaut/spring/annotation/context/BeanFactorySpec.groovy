@@ -111,6 +111,7 @@ class BeanFactorySpec extends Specification {
         given:
         def parent = new GenericApplicationContext()
         parent.beanFactory.registerSingleton("inParent", new IntegerSupplier())
+        parent.beanFactory.registerSingleton("lengths", new IntegerSupplier())
         parent.refresh()
         def context = new MicronautApplicationContext()
         context.start()
@@ -123,6 +124,12 @@ class BeanFactorySpec extends Specification {
         context.getBean("inParent", new ParameterizedTypeReference<Supplier<String>>() {})
 
         then:
+        thrown(BeanNotOfRequiredTypeException)
+
+        when: 'the context has a bean of another type with the name'
+        context.getBean("lengths", new ParameterizedTypeReference<Supplier<Integer>>() {})
+
+        then: 'it hides the one of the parent'
         thrown(BeanNotOfRequiredTypeException)
 
         when:
