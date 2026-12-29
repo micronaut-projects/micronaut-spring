@@ -27,8 +27,11 @@ import io.micronaut.core.annotation.AnnotationUtil;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.reflect.ReflectionUtils;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import io.micronaut.core.naming.NameResolver;
 import io.micronaut.core.reflect.InstantiationUtils;
+import io.micronaut.core.type.Argument;
+import io.micronaut.core.type.WildcardArgument;
 import io.micronaut.core.util.ArgumentUtils;
 import io.micronaut.core.util.ArrayUtils;
 import io.micronaut.core.util.StringUtils;
@@ -45,6 +48,7 @@ import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.BeanDefinitionStoreException;
 import org.springframework.beans.factory.BeanFactoryUtils;
+import org.springframework.beans.factory.BeanNotOfRequiredTypeException;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.FactoryBean;
 import org.springframework.beans.factory.HierarchicalBeanFactory;
@@ -63,12 +67,15 @@ import org.springframework.beans.factory.support.GenericBeanDefinition;
 import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.context.annotation.Role;
 import org.springframework.core.OrderComparator;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.core.ResolvableType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.ConcurrentReferenceHashMap;
 
 import java.io.Closeable;
 import java.lang.annotation.Annotation;
+import java.lang.reflect.Type;
+import java.lang.reflect.WildcardType;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -269,6 +276,106 @@ public class MicronautBeanFactory extends DefaultListableBeanFactory implements 
         } catch (Exception e) {
             throw new BeanCreationException(name, e.getMessage(), e);
         }
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public @NonNull
+    <T> T getBean(@NonNull String name, @NonNull ParameterizedTypeReference<T> typeReference) throws BeansException {
+        // the inherited method matches the type against Spring's own bean definitions, which do not include Micronaut's beans
+        final ResolvableType requiredType = ResolvableType.forType(typeReference.getType());
+        if (beanExcludes.contains(requiredType.toClass())) {
+            throw new NoSuchBeanDefinitionException(requiredType);
+        }
+        final String beanName = canonicalName(name);
+        final Object bean;
+        final BeanDefinition<?> definition;
+        try {
+            if (containsBean(beanName)) {
+                bean = getBean(beanName);
+                definition = findBeanDefinition(beanName);
+            } else {
+                // like the lookup by class, also find the beans Micronaut qualifies with the name
+                definition = findQualifiedBeanDefinition(beanName, requiredType);
+                if (definition == null || beanExcludes.contains(definition.getBeanType())) {
+                    throw new NoSuchBeanDefinitionException(name);
+                }
+                bean = beanContext.getBean(definition);
+            }
+        } catch (BeansException e) {
+            throw e;
+        } catch (NoSuchBeanException e) {
+            throw new NoSuchBeanDefinitionException(requiredType, e.getMessage());
+        } catch (Exception e) {
+            throw new BeanCreationException(name, e.getMessage(), e);
+        }
+        if (!requiredType.isInstance(bean) && !isDeclaredTypeMatch(definition, bean, requiredType)) {
+            throw new BeanNotOfRequiredTypeException(name, typeReference.getType(), bean.getClass());
+        }
+        return (T) bean;
+    }
+
+    /**
+     * Matches the type arguments the bean definition declares, which the class of the instance may not have,
+     * such as when a factory method returns a lambda.
+     */
+    private static boolean isDeclaredTypeMatch(@Nullable BeanDefinition<?> definition, Object bean, ResolvableType requiredType) {
+        final Class<?> rawType = requiredType.toClass();
+        if (definition == null || !rawType.isInstance(bean)) {
+            return false;
+        }
+        final List<Argument<?>> typeArguments = definition.getTypeArguments(rawType);
+        return !typeArguments.isEmpty()
+            && requiredType.isAssignableFrom(toResolvableType(rawType, typeArguments.toArray(Argument.ZERO_ARGUMENTS)));
+    }
+
+    /**
+     * Finds the definition {@link #getBean(String)} creates the bean from, or {@code null} if it returns a singleton
+     * registered with Spring.
+     */
+    private @Nullable BeanDefinition<?> findBeanDefinition(String beanName) {
+        if (super.containsSingleton(beanName)) {
+            return null;
+        }
+        final BeanDefinition<?> definition = beanDefinitionMap.get(beanName);
+        return definition != null ? definition : beanDefinitionsByName.get(beanName);
+    }
+
+    /**
+     * Finds the definition Micronaut qualifies with the name. The type arguments select between definitions of the same
+     * name. Without a match for them the class alone does, for the caller to report the type that does not match.
+     */
+    private @Nullable BeanDefinition<?> findQualifiedBeanDefinition(String beanName, ResolvableType requiredType) {
+        final Argument<?> argument = Argument.of(requiredType.getType());
+        BeanDefinition<?> definition = beanContext.findBeanDefinition(argument, Qualifiers.byName(beanName)).orElse(null);
+        if (definition == null) {
+            final Iterator<? extends BeanDefinition<?>> candidates =
+                beanContext.getBeanDefinitions(requiredType.toClass(), Qualifiers.byName(beanName)).iterator();
+            definition = candidates.hasNext() ? candidates.next() : null;
+        }
+        return definition;
+    }
+
+    private static ResolvableType toResolvableType(Argument<?> argument) {
+        if (argument instanceof WildcardArgument<?> wildcard) {
+            return ResolvableType.forType(new DeclaredWildcard(toTypes(wildcard.getUpperBounds()), toTypes(wildcard.getLowerBounds())));
+        }
+        return toResolvableType(argument.getType(), argument.getTypeParameters());
+    }
+
+    private static Type[] toTypes(List<Argument<?>> bounds) {
+        return bounds.stream().map(bound -> toResolvableType(bound).getType()).toArray(Type[]::new);
+    }
+
+    private static ResolvableType toResolvableType(Class<?> type, Argument<?>[] typeArguments) {
+        if (typeArguments.length == 0 || typeArguments.length != type.getTypeParameters().length) {
+            return ResolvableType.forClass(type);
+        }
+        final ResolvableType[] generics = new ResolvableType[typeArguments.length];
+        for (int i = 0; i < typeArguments.length; i++) {
+            generics[i] = toResolvableType(typeArguments[i]);
+        }
+        return ResolvableType.forClassWithGenerics(type, generics);
     }
 
     @Override
@@ -899,4 +1006,22 @@ public class MicronautBeanFactory extends DefaultListableBeanFactory implements 
         }
     }
 
+
+    /**
+     * A wildcard a bean definition declares, for Spring to match with its bounds.
+     *
+     * @param upperBounds The upper bounds
+     * @param lowerBounds The lower bounds
+     */
+    private record DeclaredWildcard(Type[] upperBounds, Type[] lowerBounds) implements WildcardType {
+        @Override
+        public Type[] getUpperBounds() {
+            return upperBounds.length == 0 ? new Type[] {Object.class} : upperBounds.clone();
+        }
+
+        @Override
+        public Type[] getLowerBounds() {
+            return lowerBounds.clone();
+        }
+    }
 }

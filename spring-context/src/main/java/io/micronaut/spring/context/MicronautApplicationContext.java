@@ -269,6 +269,11 @@ public class MicronautApplicationContext implements ManagedApplicationContext, C
     }
 
     @Override
+    public <T> T getBean(String name, ParameterizedTypeReference<T> typeReference) throws BeansException {
+        return beanFactory.getBean(name, typeReference);
+    }
+
+    @Override
     public Object getBean(String name, Object... args) throws BeansException {
         return beanFactory.getBean(name, args);
     }
