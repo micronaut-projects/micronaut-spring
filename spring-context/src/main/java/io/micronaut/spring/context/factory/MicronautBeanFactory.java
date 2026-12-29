@@ -383,7 +383,9 @@ public class MicronautBeanFactory extends DefaultListableBeanFactory implements 
         final Optional<String> name = definition instanceof NameResolver nameResolver
             ? nameResolver.resolveName()
             : definition.getValue(AnnotationUtil.NAMED, String.class);
-        return name.filter(beanName::equals).isPresent();
+        return name.filter(beanName::equals).isPresent()
+            // the name of a bean registered at runtime is only in its qualifier
+            || beanName.equals(Qualifiers.findName(definition.getDeclaredQualifier()));
     }
 
     /**

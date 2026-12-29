@@ -15,6 +15,8 @@
  */
 package io.micronaut.spring.annotation.context
 
+import io.micronaut.inject.qualifiers.Qualifiers
+import io.micronaut.context.RuntimeBeanDefinition
 import io.micronaut.context.annotation.Factory
 import io.micronaut.context.env.Environment
 import io.micronaut.spring.context.MicronautApplicationContext
@@ -112,10 +114,16 @@ class BeanFactorySpec extends Specification {
         def parent = new GenericApplicationContext()
         parent.beanFactory.registerSingleton("inParent", new IntegerSupplier())
         parent.beanFactory.registerSingleton("lengths", new IntegerSupplier())
+        parent.beanFactory.registerSingleton("runtime", new IntegerSupplier())
         parent.refresh()
         def context = new MicronautApplicationContext()
         context.start()
         context.setParent(parent)
+        context.beanFactory.beanContext.registerBeanDefinition(
+            RuntimeBeanDefinition.builder(Function, { Function.identity() } as Supplier<Function>)
+                .qualifier(Qualifiers.byName("runtime"))
+                .build()
+        )
 
         expect:
         context.getBean("inParent", new ParameterizedTypeReference<Supplier<Integer>>() {}).get() == 1
@@ -130,6 +138,12 @@ class BeanFactorySpec extends Specification {
         context.getBean("lengths", new ParameterizedTypeReference<Supplier<Integer>>() {})
 
         then: 'it hides the one of the parent'
+        thrown(BeanNotOfRequiredTypeException)
+
+        when: 'the bean of another type was registered at runtime'
+        context.getBean("runtime", new ParameterizedTypeReference<Supplier<Integer>>() {})
+
+        then:
         thrown(BeanNotOfRequiredTypeException)
 
         when:
