@@ -31,7 +31,6 @@ import org.jspecify.annotations.Nullable;
 import io.micronaut.core.naming.NameResolver;
 import io.micronaut.core.reflect.InstantiationUtils;
 import io.micronaut.core.type.Argument;
-import io.micronaut.core.type.WildcardArgument;
 import io.micronaut.core.util.ArgumentUtils;
 import io.micronaut.core.util.ArrayUtils;
 import io.micronaut.core.util.StringUtils;
@@ -48,6 +47,7 @@ import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.BeanDefinitionStoreException;
 import org.springframework.beans.factory.BeanFactoryUtils;
+import org.springframework.beans.factory.BeanIsNotAFactoryException;
 import org.springframework.beans.factory.BeanNotOfRequiredTypeException;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.FactoryBean;
@@ -74,8 +74,6 @@ import org.springframework.util.ConcurrentReferenceHashMap;
 
 import java.io.Closeable;
 import java.lang.annotation.Annotation;
-import java.lang.reflect.Type;
-import java.lang.reflect.WildcardType;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -287,10 +285,13 @@ public class MicronautBeanFactory extends DefaultListableBeanFactory implements 
         if (beanExcludes.contains(requiredType.toClass())) {
             throw new NoSuchBeanDefinitionException(requiredType);
         }
-        final String beanName = canonicalName(name);
+        final String beanName = transformedBeanName(name);
         final Object bean;
         final BeanDefinition<?> definition;
         try {
+            if (super.containsSingleton(beanName)) {
+                return getSpringSingleton(name, beanName, typeReference);
+            }
             if (containsBean(beanName)) {
                 bean = getBean(beanName);
                 definition = findBeanDefinition(beanName);
@@ -298,6 +299,10 @@ public class MicronautBeanFactory extends DefaultListableBeanFactory implements 
                 // like the lookup by class, also find the beans Micronaut qualifies with the name
                 definition = findQualifiedBeanDefinition(beanName, requiredType);
                 if (definition == null || beanExcludes.contains(definition.getBeanType())) {
+                    final org.springframework.beans.factory.BeanFactory parentBeanFactory = getParentBeanFactory();
+                    if (parentBeanFactory != null) {
+                        return parentBeanFactory.getBean(originalBeanName(name), typeReference);
+                    }
                     throw new NoSuchBeanDefinitionException(name);
                 }
                 bean = beanContext.getBean(definition);
@@ -308,6 +313,9 @@ public class MicronautBeanFactory extends DefaultListableBeanFactory implements 
             throw new NoSuchBeanDefinitionException(requiredType, e.getMessage());
         } catch (Exception e) {
             throw new BeanCreationException(name, e.getMessage(), e);
+        }
+        if (BeanFactoryUtils.isFactoryDereference(name) && !(bean instanceof FactoryBean)) {
+            throw new BeanIsNotAFactoryException(name, bean.getClass());
         }
         if (!requiredType.isInstance(bean) && !isDeclaredTypeMatch(definition, bean, requiredType)) {
             throw new BeanNotOfRequiredTypeException(name, typeReference.getType(), bean.getClass());
@@ -324,19 +332,40 @@ public class MicronautBeanFactory extends DefaultListableBeanFactory implements 
         if (definition == null || !rawType.isInstance(bean)) {
             return false;
         }
-        final List<Argument<?>> typeArguments = definition.getTypeArguments(rawType);
-        return !typeArguments.isEmpty()
-            && requiredType.isAssignableFrom(toResolvableType(rawType, typeArguments.toArray(Argument.ZERO_ARGUMENTS)));
+        final ResolvableType[] typeArguments = definition.getTypeArguments(rawType).stream()
+            .map(argument -> ResolvableType.forType(argument.asType()))
+            .toArray(ResolvableType[]::new);
+        return typeArguments.length != 0
+            && typeArguments.length == rawType.getTypeParameters().length
+            && requiredType.isAssignableFrom(ResolvableType.forClassWithGenerics(rawType, typeArguments));
     }
 
     /**
-     * Finds the definition {@link #getBean(String)} creates the bean from, or {@code null} if it returns a singleton
-     * registered with Spring.
+     * Gets a singleton registered with Spring, or what it creates if it is a {@link FactoryBean} and the name
+     * does not ask for the factory itself.
+     */
+    @SuppressWarnings("unchecked")
+    private <T> T getSpringSingleton(String name, String beanName, ParameterizedTypeReference<T> typeReference) {
+        final Object singleton = super.getSingleton(beanName, true);
+        if (singleton == null) {
+            throw new NoSuchBeanDefinitionException(name);
+        }
+        final ResolvableType requiredType = ResolvableType.forType(typeReference.getType());
+        final Object bean = getObjectForBeanInstance(singleton, requiredType.toClass(), name, beanName, null);
+        // the class of the created object may not have the type arguments the factory declares
+        final boolean matches = requiredType.isInstance(bean) || bean != singleton
+            && requiredType.toClass().isInstance(bean)
+            && requiredType.isAssignableFrom(ResolvableType.forInstance(singleton).as(FactoryBean.class).getGeneric());
+        if (!matches) {
+            throw new BeanNotOfRequiredTypeException(name, typeReference.getType(), bean.getClass());
+        }
+        return (T) bean;
+    }
+
+    /**
+     * Finds the definition {@link #getBean(String)} creates the bean from.
      */
     private @Nullable BeanDefinition<?> findBeanDefinition(String beanName) {
-        if (super.containsSingleton(beanName)) {
-            return null;
-        }
         final BeanDefinition<?> definition = beanDefinitionMap.get(beanName);
         return definition != null ? definition : beanDefinitionsByName.get(beanName);
     }
@@ -354,28 +383,6 @@ public class MicronautBeanFactory extends DefaultListableBeanFactory implements 
             definition = candidates.hasNext() ? candidates.next() : null;
         }
         return definition;
-    }
-
-    private static ResolvableType toResolvableType(Argument<?> argument) {
-        if (argument instanceof WildcardArgument<?> wildcard) {
-            return ResolvableType.forType(new DeclaredWildcard(toTypes(wildcard.getUpperBounds()), toTypes(wildcard.getLowerBounds())));
-        }
-        return toResolvableType(argument.getType(), argument.getTypeParameters());
-    }
-
-    private static Type[] toTypes(List<Argument<?>> bounds) {
-        return bounds.stream().map(bound -> toResolvableType(bound).getType()).toArray(Type[]::new);
-    }
-
-    private static ResolvableType toResolvableType(Class<?> type, Argument<?>[] typeArguments) {
-        if (typeArguments.length == 0 || typeArguments.length != type.getTypeParameters().length) {
-            return ResolvableType.forClass(type);
-        }
-        final ResolvableType[] generics = new ResolvableType[typeArguments.length];
-        for (int i = 0; i < typeArguments.length; i++) {
-            generics[i] = toResolvableType(typeArguments[i]);
-        }
-        return ResolvableType.forClassWithGenerics(type, generics);
     }
 
     @Override
@@ -1006,22 +1013,4 @@ public class MicronautBeanFactory extends DefaultListableBeanFactory implements 
         }
     }
 
-
-    /**
-     * A wildcard a bean definition declares, for Spring to match with its bounds.
-     *
-     * @param upperBounds The upper bounds
-     * @param lowerBounds The lower bounds
-     */
-    private record DeclaredWildcard(Type[] upperBounds, Type[] lowerBounds) implements WildcardType {
-        @Override
-        public Type[] getUpperBounds() {
-            return upperBounds.length == 0 ? new Type[] {Object.class} : upperBounds.clone();
-        }
-
-        @Override
-        public Type[] getLowerBounds() {
-            return lowerBounds.clone();
-        }
-    }
 }

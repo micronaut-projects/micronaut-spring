@@ -21,9 +21,12 @@ import io.micronaut.spring.context.MicronautApplicationContext
 import jakarta.inject.Named
 import jakarta.inject.Singleton
 import org.springframework.beans.factory.BeanCreationException
+import org.springframework.beans.factory.BeanIsNotAFactoryException
 import org.springframework.beans.factory.BeanNotOfRequiredTypeException
+import org.springframework.beans.factory.FactoryBean
 import org.springframework.beans.factory.NoSuchBeanDefinitionException
 import org.springframework.beans.factory.config.ConfigurableBeanFactory
+import org.springframework.context.support.GenericApplicationContext
 import org.springframework.core.ParameterizedTypeReference
 import spock.lang.Specification
 
@@ -72,6 +75,65 @@ class BeanFactorySpec extends Specification {
         cleanup:
         context.close()
 
+    }
+
+    void "test get a FactoryBean and its product by name and parameterized type"() {
+        given:
+        def context = new MicronautApplicationContext()
+        context.start()
+        context.beanFactory.registerSingleton("text", new StringFactoryBean())
+        context.beanFactory.registerSingleton("textSupplier", new SupplierFactoryBean())
+        context.beanFactory.registerAlias("text", "textAlias")
+
+        expect:
+        context.getBean("text", new ParameterizedTypeReference<String>() {}) == "product"
+        context.getBean("textAlias", new ParameterizedTypeReference<String>() {}) == "product"
+        context.getBean("textSupplier", new ParameterizedTypeReference<Supplier<String>>() {}).get() == "supplied"
+        context.getBean("&text", new ParameterizedTypeReference<FactoryBean<String>>() {}) instanceof StringFactoryBean
+
+        when:
+        context.getBean("textSupplier", new ParameterizedTypeReference<Supplier<Integer>>() {})
+
+        then:
+        thrown(BeanNotOfRequiredTypeException)
+
+        when:
+        context.getBean("&text", new ParameterizedTypeReference<FactoryBean<Integer>>() {})
+
+        then:
+        thrown(BeanNotOfRequiredTypeException)
+
+        cleanup:
+        context.close()
+    }
+
+    void "test get a bean of the parent by name and parameterized type"() {
+        given:
+        def parent = new GenericApplicationContext()
+        parent.beanFactory.registerSingleton("inParent", new IntegerSupplier())
+        parent.refresh()
+        def context = new MicronautApplicationContext()
+        context.start()
+        context.setParent(parent)
+
+        expect:
+        context.getBean("inParent", new ParameterizedTypeReference<Supplier<Integer>>() {}).get() == 1
+
+        when:
+        context.getBean("inParent", new ParameterizedTypeReference<Supplier<String>>() {})
+
+        then:
+        thrown(BeanNotOfRequiredTypeException)
+
+        when:
+        context.getBean("missing", new ParameterizedTypeReference<Supplier<Integer>>() {})
+
+        then:
+        thrown(NoSuchBeanDefinitionException)
+
+        cleanup:
+        context.close()
+        parent.close()
     }
 
     void "test get a bean by name and parameterized type"() {
@@ -164,6 +226,24 @@ class BeanFactorySpec extends Specification {
         then:
         thrown(BeanCreationException)
 
+        when: 'the bean declares a generic array'
+        def arrays = context.getBean("arrays", new ParameterizedTypeReference<Supplier<List<String>[]>>() {})
+
+        then:
+        arrays.get().length == 0
+
+        when: 'the component type of the array differs'
+        context.getBean("arrays", new ParameterizedTypeReference<Supplier<List<Integer>[]>>() {})
+
+        then:
+        thrown(BeanNotOfRequiredTypeException)
+
+        when: 'a bean that is not a FactoryBean is requested as one'
+        context.getBean("&lengths", new ParameterizedTypeReference<Function<String, List<Integer>>>() {})
+
+        then:
+        thrown(BeanIsNotAFactoryException)
+
         when: 'a type argument of the qualified bean differs'
         context.getBean("lengths", new ParameterizedTypeReference<Function<Integer, List<Integer>>>() {})
 
@@ -187,6 +267,30 @@ class BeanFactorySpec extends Specification {
     }
 
     static class Foo {}
+
+    static class StringFactoryBean implements FactoryBean<String> {
+        @Override
+        String getObject() {
+            return "product"
+        }
+
+        @Override
+        Class<?> getObjectType() {
+            return String
+        }
+    }
+
+    static class SupplierFactoryBean implements FactoryBean<Supplier<String>> {
+        @Override
+        Supplier<String> getObject() {
+            return { "supplied" } as Supplier<String>
+        }
+
+        @Override
+        Class<?> getObjectType() {
+            return Supplier
+        }
+    }
 
     static class BrokenBean {}
 
@@ -215,6 +319,12 @@ class BeanFactorySpec extends Specification {
         @Named("numbers")
         Consumer<? extends Number> numbers() {
             return { Integer i -> } as Consumer<Integer>
+        }
+
+        @Singleton
+        @Named("arrays")
+        Supplier<List<String>[]> arrays() {
+            return { new List[0] } as Supplier<List<String>[]>
         }
 
         @Singleton
