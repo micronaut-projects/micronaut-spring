@@ -1,15 +1,15 @@
 [versions]
-managed-spring-boot = "4.1.2"
-managed-spring = "7.0.10"
-micronaut = "5.3.2"
-micronaut-views = "6.3.1"
+managed-spring-boot = "4.2.1"
+managed-spring = "7.1.1"
+micronaut = "5.3.3"
+micronaut-views = "6.4.0"
 micronaut-sql = "7.2.1"
 micronaut-cache = "6.2.0"
 micronaut-validation = "5.2.1"
 micronaut-servlet = "6.2.4"
 micronaut-scala = "1.0.0-M4"
 scala = "3.9.0"
-micronaut-shared-settings = "8.1.5"
+micronaut-shared-settings = "8.4.0"
 
 [libraries]
 # Micronaut
