@@ -14,14 +14,4 @@ dependency:micronaut-spring-context[scope="compile", groupId="io.micronaut.sprin
 
 The following example shows how to Configure your Spring Boot application with a Micronaut powered parent application context using `SpringApplicationBuilder`:
 
-.Using the Micronaut Parent Context
-[source,java]
-----
-var builder = new SpringApplicationBuilder();
-var context = new MicronautApplicationContext();
-context.start();
-builder.parent(context)
-    .sources(Application.class)
-    .build()
-    .run();
-----
+snippet::io.micronaut.spring.docs.parent.ParentContextTest[tags="parent", title="Using the Micronaut Parent Context", indent="0", languages="java,scala"]

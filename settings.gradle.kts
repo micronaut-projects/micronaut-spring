@@ -23,6 +23,7 @@ include(
     "spring-web",
     "spring-context",
     "test-suite",
+    "test-suite-scala",
 )
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
