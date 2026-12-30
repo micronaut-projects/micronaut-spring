@@ -6,6 +6,19 @@ Only `@RestController` semantics are supported, which is fine for most Microserv
 
 TIP: See the https://github.com/micronaut-projects/micronaut-guides/pull/839[Example application] for a demonstration on how to build a Spring MVC application computable to Micronaut.
 
+A controller can be written in TypeScript too, with the same Spring annotations:
+
+snippet::io.micronaut.spring.docs.mvc.GreetingController[tags="class", title="A Spring MVC controller in TypeScript", indent="0", languages="typescript"]
+
+<1> A bean written in TypeScript as well, for example a class with Spring's `@Service`.
+<2> A route may be `async`.
+<3> The Java types of Spring, such as `ResponseEntity`, are imported from their package.
+
+NOTE: For TypeScript, put `micronaut-spring-annotation` and `micronaut-spring-web-annotation` on the classpath of the TypeScript compile tool instead of the annotation processor path, see https://docs.micronaut.io/latest/guide/#tsBuilding[Building an Application].
+
+[.lang-typescript]
+The <<springAnnotations, supported Spring annotations>> work in TypeScript as they do in Java. A bean whose callers have to share its state also needs `@OneObject` from `java:io.micronaut.context.typescript`. Without it each event loop has an instance of its own, and two calls may see different state.
+
 The binding semantics as described in the https://docs.micronaut.io/latest/guide/index.html#binding[Micronaut documentation] and are generally equivalent to how Spring MVC behaves.
 
 The following additional, Spring specific, method argument types are supported:
