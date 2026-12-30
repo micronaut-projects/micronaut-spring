@@ -15,6 +15,7 @@
  */
 package io.micronaut.spring.context.factory;
 
+import io.micronaut.context.Qualifier;
 import io.micronaut.context.BeanContext;
 import io.micronaut.context.BeanRegistration;
 import io.micronaut.context.RuntimeBeanDefinition;
@@ -27,8 +28,10 @@ import io.micronaut.core.annotation.AnnotationUtil;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.reflect.ReflectionUtils;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import io.micronaut.core.naming.NameResolver;
 import io.micronaut.core.reflect.InstantiationUtils;
+import io.micronaut.core.type.Argument;
 import io.micronaut.core.util.ArgumentUtils;
 import io.micronaut.core.util.ArrayUtils;
 import io.micronaut.core.util.StringUtils;
@@ -45,6 +48,8 @@ import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.BeanDefinitionStoreException;
 import org.springframework.beans.factory.BeanFactoryUtils;
+import org.springframework.beans.factory.BeanIsNotAFactoryException;
+import org.springframework.beans.factory.BeanNotOfRequiredTypeException;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.FactoryBean;
 import org.springframework.beans.factory.HierarchicalBeanFactory;
@@ -63,6 +68,7 @@ import org.springframework.beans.factory.support.GenericBeanDefinition;
 import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.context.annotation.Role;
 import org.springframework.core.OrderComparator;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.core.ResolvableType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.ConcurrentReferenceHashMap;
@@ -269,6 +275,146 @@ public class MicronautBeanFactory extends DefaultListableBeanFactory implements 
         } catch (Exception e) {
             throw new BeanCreationException(name, e.getMessage(), e);
         }
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public @NonNull
+    <T> T getBean(@NonNull String name, @NonNull ParameterizedTypeReference<T> typeReference) throws BeansException {
+        // the inherited method matches the type against Spring's own bean definitions, which do not include Micronaut's beans
+        final ResolvableType requiredType = ResolvableType.forType(typeReference.getType());
+        if (beanExcludes.contains(requiredType.toClass())) {
+            throw new NoSuchBeanDefinitionException(requiredType);
+        }
+        final String beanName = transformedBeanName(name);
+        final Object bean;
+        final BeanDefinition<?> definition;
+        try {
+            if (super.containsSingleton(beanName)) {
+                return getSpringSingleton(name, beanName, typeReference);
+            }
+            definition = findBeanDefinition(beanName, requiredType);
+            if (definition == null) {
+                return getParentBean(name, beanName, typeReference);
+            }
+            bean = beanContext.getBean(definition);
+        } catch (BeansException e) {
+            throw e;
+        } catch (NoSuchBeanException e) {
+            throw new NoSuchBeanDefinitionException(requiredType, e.getMessage());
+        } catch (Exception e) {
+            throw new BeanCreationException(name, e.getMessage(), e);
+        }
+        if (BeanFactoryUtils.isFactoryDereference(name) && !(bean instanceof FactoryBean)) {
+            throw new BeanIsNotAFactoryException(name, bean.getClass());
+        }
+        if (!requiredType.isInstance(bean) && !isDeclaredTypeMatch(definition, bean, requiredType)) {
+            throw new BeanNotOfRequiredTypeException(name, typeReference.getType(), bean.getClass());
+        }
+        return (T) bean;
+    }
+
+    /**
+     * Matches the type arguments the bean definition declares, which the class of the instance may not have,
+     * such as when a factory method returns a lambda.
+     */
+    private static boolean isDeclaredTypeMatch(@Nullable BeanDefinition<?> definition, Object bean, ResolvableType requiredType) {
+        final Class<?> rawType = requiredType.toClass();
+        if (definition == null || !rawType.isInstance(bean)) {
+            return false;
+        }
+        final ResolvableType[] typeArguments = definition.getTypeArguments(rawType).stream()
+            .map(argument -> ResolvableType.forType(argument.asType()))
+            .toArray(ResolvableType[]::new);
+        return typeArguments.length != 0
+            && typeArguments.length == rawType.getTypeParameters().length
+            && requiredType.isAssignableFrom(ResolvableType.forClassWithGenerics(rawType, typeArguments));
+    }
+
+    /**
+     * Gets a singleton registered with Spring, or what it creates if it is a {@link FactoryBean} and the name
+     * does not ask for the factory itself.
+     */
+    @SuppressWarnings("unchecked")
+    private <T> T getSpringSingleton(String name, String beanName, ParameterizedTypeReference<T> typeReference) {
+        final Object singleton = super.getSingleton(beanName, true);
+        if (singleton == null) {
+            throw new NoSuchBeanDefinitionException(name);
+        }
+        final ResolvableType requiredType = ResolvableType.forType(typeReference.getType());
+        final Object bean = getObjectForBeanInstance(singleton, requiredType.toClass(), name, beanName, null);
+        // the class of the created object may not have the type arguments the factory declares
+        final boolean matches = requiredType.isInstance(bean) || bean != singleton
+            && requiredType.toClass().isInstance(bean)
+            && requiredType.isAssignableFrom(ResolvableType.forInstance(singleton).as(FactoryBean.class).getGeneric());
+        if (!matches) {
+            throw new BeanNotOfRequiredTypeException(name, typeReference.getType(), bean.getClass());
+        }
+        return (T) bean;
+    }
+
+    /**
+     * Gets a bean this factory does not have from the parent, unless a local bean of another type has the name,
+     * which hides the one of the parent.
+     */
+    private <T> T getParentBean(String name, String beanName, ParameterizedTypeReference<T> typeReference) {
+        for (BeanDefinition<?> other : beanContext.getBeanDefinitions(Qualifiers.byName(beanName))) {
+            if (declaresName(other, beanName) && !beanExcludes.contains(other.getBeanType())) {
+                throw new BeanNotOfRequiredTypeException(name, typeReference.getType(), other.getBeanType());
+            }
+        }
+        final org.springframework.beans.factory.BeanFactory parentBeanFactory = getParentBeanFactory();
+        if (parentBeanFactory == null) {
+            throw new NoSuchBeanDefinitionException(name);
+        }
+        return parentBeanFactory.getBean(originalBeanName(name), typeReference);
+    }
+
+    /**
+     * Finds the definition of a bean by its bean name or, like the lookup by class, by the name Micronaut qualifies it with.
+     */
+    private @Nullable BeanDefinition<?> findBeanDefinition(String beanName, ResolvableType requiredType) {
+        BeanDefinition<?> definition = beanDefinitionMap.get(beanName);
+        if (definition == null) {
+            definition = beanDefinitionsByName.get(beanName);
+        }
+        if (definition == null) {
+            definition = findQualifiedBeanDefinition(beanName, requiredType);
+            if (definition != null && beanExcludes.contains(definition.getBeanType())) {
+                return null;
+            }
+        }
+        return definition;
+    }
+
+    /**
+     * Whether the definition has the name itself, unlike the providers that Micronaut finds with any name.
+     */
+    private static boolean declaresName(BeanDefinition<?> definition, String beanName) {
+        final Optional<String> name = definition instanceof NameResolver nameResolver
+            ? nameResolver.resolveName()
+            : definition.getValue(AnnotationUtil.NAMED, String.class);
+        if (name.filter(beanName::equals).isPresent()) {
+            return true;
+        }
+        // the name of a bean registered at runtime is only in its qualifier
+        final Qualifier<?> qualifier = definition.getDeclaredQualifier();
+        return qualifier != null && beanName.equals(Qualifiers.findName(qualifier));
+    }
+
+    /**
+     * Finds the definition Micronaut qualifies with the name. The type arguments select between definitions of the same
+     * name. Without a match for them the class alone does, for the caller to report the type that does not match.
+     */
+    private @Nullable BeanDefinition<?> findQualifiedBeanDefinition(String beanName, ResolvableType requiredType) {
+        final Argument<?> argument = Argument.of(requiredType.getType());
+        BeanDefinition<?> definition = beanContext.findBeanDefinition(argument, Qualifiers.byName(beanName)).orElse(null);
+        if (definition == null) {
+            final Iterator<? extends BeanDefinition<?>> candidates =
+                beanContext.getBeanDefinitions(requiredType.toClass(), Qualifiers.byName(beanName)).iterator();
+            definition = candidates.hasNext() ? candidates.next() : null;
+        }
+        return definition;
     }
 
     @Override

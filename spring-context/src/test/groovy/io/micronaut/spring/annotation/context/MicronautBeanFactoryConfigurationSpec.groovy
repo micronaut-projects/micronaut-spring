@@ -18,8 +18,13 @@ package io.micronaut.spring.annotation.context
 import tools.jackson.databind.ObjectMapper
 import io.micronaut.context.ApplicationContext
 import io.micronaut.spring.context.MicronautApplicationContext
+import jakarta.inject.Named
+import jakarta.inject.Singleton
 import org.springframework.beans.factory.NoSuchBeanDefinitionException
+import org.springframework.core.ParameterizedTypeReference
 import spock.lang.Specification
+
+import java.util.function.Supplier
 
 class MicronautBeanFactoryConfigurationSpec extends Specification {
 
@@ -40,6 +45,64 @@ class MicronautBeanFactoryConfigurationSpec extends Specification {
         and:
         !applicationContext.getBeanNamesForType(ObjectMapper)
         !applicationContext.getBeansOfType(ObjectMapper)
+    }
+
+    void "test exclude bean types - by name and parameterized type"() {
+        given:
+        MicronautApplicationContext applicationContext = new MicronautApplicationContext(
+            ApplicationContext.builder()
+                .properties("micronaut.spring.context.bean-excludes": [Supplier])
+        )
+        applicationContext.start()
+        applicationContext.beanFactory.registerSingleton("supplier", { "supplied" } as Supplier<String>)
+
+        when:
+        applicationContext.getBean("supplier", new ParameterizedTypeReference<Supplier<String>>() {})
+
+        then:
+        thrown(NoSuchBeanDefinitionException)
+
+        cleanup:
+        applicationContext.close()
+    }
+
+    void "test bean by Micronaut name and parameterized type"() {
+        given:
+        MicronautApplicationContext applicationContext = new MicronautApplicationContext()
+        applicationContext.start()
+
+        expect:
+        applicationContext.getBean("excludable", new ParameterizedTypeReference<Supplier<String>>() {}).get() == "supplied"
+
+        cleanup:
+        applicationContext.close()
+    }
+
+    void "test exclude bean types - excluded implementation by Micronaut name and parameterized type"() {
+        given:
+        MicronautApplicationContext applicationContext = new MicronautApplicationContext(
+            ApplicationContext.builder()
+                .properties("micronaut.spring.context.bean-excludes": [ExcludableSupplier])
+        )
+        applicationContext.start()
+
+        when:
+        applicationContext.getBean("excludable", new ParameterizedTypeReference<Supplier<String>>() {})
+
+        then:
+        thrown(NoSuchBeanDefinitionException)
+
+        cleanup:
+        applicationContext.close()
+    }
+
+    @Singleton
+    @Named("excludable")
+    static class ExcludableSupplier implements Supplier<String> {
+        @Override
+        String get() {
+            return "supplied"
+        }
     }
 
     void "test exclude bean types - no excludes"() {
