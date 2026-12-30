@@ -6,4 +6,7 @@ dependencies {
     api(projects.micronautSpringAnnotation)
     api(mn.micronaut.core.processor)
     api(mn.micronaut.http)
+
+    testImplementation(mn.micronaut.inject.java)
+    testImplementation(libs.spring.web)
 }

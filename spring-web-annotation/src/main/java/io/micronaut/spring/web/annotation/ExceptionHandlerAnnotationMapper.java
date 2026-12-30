@@ -16,8 +16,10 @@
 package io.micronaut.spring.web.annotation;
 
 import io.micronaut.core.annotation.AnnotationClassValue;
+import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.annotation.AnnotationValueBuilder;
+import io.micronaut.core.util.ArrayUtils;
 import io.micronaut.http.annotation.Error;
 import io.micronaut.inject.visitor.VisitorContext;
 import io.micronaut.spring.annotation.AbstractSpringAnnotationMapper;
@@ -36,7 +38,14 @@ public class ExceptionHandlerAnnotationMapper extends AbstractSpringAnnotationMa
     @Override
     protected List<AnnotationValue<?>> mapInternal(AnnotationValue<Annotation> annotation, VisitorContext visitorContext) {
         final AnnotationValueBuilder<Error> builder = AnnotationValue.builder(Error.class);
-        annotation.getValue(AnnotationClassValue.class).ifPresent(annotationClassValue -> builder.member("value", annotationClassValue));
+        AnnotationClassValue<?>[] exceptions = annotation.annotationClassValues(AnnotationMetadata.VALUE_MEMBER);
+        if (ArrayUtils.isEmpty(exceptions)) {
+            exceptions = annotation.annotationClassValues("exception");
+        }
+        // @Error takes one exception: micronaut-spring-web adds the routes of the others
+        if (ArrayUtils.isNotEmpty(exceptions)) {
+            builder.member(AnnotationMetadata.VALUE_MEMBER, exceptions[0]);
+        }
         return Collections.singletonList(
                 builder
                     .build()
